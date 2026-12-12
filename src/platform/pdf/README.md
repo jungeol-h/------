@@ -21,6 +21,10 @@ reports/    UserListReport · StatisticsReport(미사용 — 월간 종합으로
             PageWrapper 대신 자체 Document/Page + CounselingFormLayout 골격
             ExamFeedbackReport(학생×시험 1건 내신 피드백 보고서 — PageWrapper 기반, 트리거는
             StudentDetailPage ExamFeedbackSection · student/ExamFeedbackTab, 저장된 기록 있을 때만 노출)
+            AchievementReport(성취도 분석표 — 모의고사형 확인평가 국·영·수 학생별 4쪽 A4 세로, 2026-12
+            클라이언트 양식. 자체 Document/Page, 데이터는 selectors/achievementReport.js, 3쪽 칸 크기는
+            selector 상수(ANALYSIS_BOX 등)와 공유, 4쪽 체크리스트 원문은 data/highSchoolChecklist.js,
+            트리거는 components/admin/AchievementReportModal — QuizMonitorTab '성취도 분석표')
 ```
 
 ## 새 리포트 추가 패턴

@@ -15,7 +15,7 @@ import {
   toUser, toMindRecord, toDiaryRecord, toLearningRecord, toTask,
   toCounselingRecord, toBookingCounselingRecord, toAlert, toCareerDesignResult,
   toLearningDiagnosisResult, toAssignment, toQuizSet, toQuizQuestion,
-  toQuizAttempt, toParentChild, toAttendanceRecord, toAttendanceSchedule,
+  toQuizAttempt, toQuizInstructorComment, toParentChild, toAttendanceRecord, toAttendanceSchedule,
   toAttendanceNotification, toWorkPlan,
   toUrgentReport, toManagementReport, toFinanceRecord, toLessonReport, toNotice,
   toCenterClosure, toStudentFeedback, toExamFeedback, toExamAnalysis, toExamBestCase,
@@ -102,7 +102,8 @@ export async function fetchForAdmin(scope = null) {
         supabase.from('diary_records').select('*', { count: 'exact' }).in('student_id', studentIds).order('date', { ascending: false }).limit(3000),
         supabase.from('career_results').select('*').in('student_id', studentIds),
         supabase.from('diagnosis_results').select('*').in('student_id', studentIds),
-        supabase.from('quiz_attempts').select('*').in('student_id', studentIds).order('submitted_at', { ascending: false }),
+        // 확인평가 응시 — 1000행 초과 대비 페이지 이어붙이기 (PostgREST max-rows 조용한 잘림 방지)
+        fetchAllRows(() => supabase.from('quiz_attempts').select('*').in('student_id', studentIds).order('submitted_at', { ascending: false }).order('id')),
         supabase.from('attendance_records').select('*').in('student_id', studentIds).gte('date', attendanceSince).order('date', { ascending: false }),
         // 출결 탭(관리자도 매니저 화면 재사용) — 시간표·긴급 알림 (fetchForManager와 동일 윈도)
         supabase.from('attendance_schedules').select('*').in('student_id', studentIds),
@@ -118,9 +119,13 @@ export async function fetchForAdmin(scope = null) {
   recordMeta(learningRes, 'learning_records')
   recordMeta(diaryRes, 'diary_records')
 
-  const questionsRes = setIds.length > 0
-    ? await supabase.from('quiz_questions').select('*').in('quiz_set_id', setIds).order('order_no')
-    : { data: [] }
+  // 문항은 실DB 900행 근접(2026-12) — 페이지 이어붙이기. 강사 코멘트(성취도 분석표)도 회차 기준으로 함께
+  const [questionsRes, quizCommentsRes] = setIds.length > 0
+    ? await Promise.all([
+        fetchAllRows(() => supabase.from('quiz_questions').select('*').in('quiz_set_id', setIds).order('order_no').order('id')),
+        fetchAllRows(() => supabase.from('quiz_instructor_comments').select('*').in('quiz_set_id', setIds).order('id')),
+      ])
+    : [{ data: [] }, { data: [] }]
 
   // 학부모는 스코프 학생의 부모만 남긴다 (parent_children 링크 기준)
   const parentChildRows = collectRows(parentChildrenRes, 'parent_children', errors).filter(byStudentId)
@@ -154,6 +159,7 @@ export async function fetchForAdmin(scope = null) {
     quizSets: setRows.map(toQuizSet),
     quizQuestions: collectRows(questionsRes, 'quiz_questions', errors).map(toQuizQuestion),
     quizAttempts: collectRows(attemptsRes, 'quiz_attempts', errors).map(toQuizAttempt),
+    quizInstructorComments: collectRows(quizCommentsRes, 'quiz_instructor_comments', errors).filter(byStudentId).map(toQuizInstructorComment),
     attendanceRecords: collectRows(attendanceRes, 'attendance_records', errors).map(toAttendanceRecord),
     attendanceSchedules: collectRows(schedulesRes, 'attendance_schedules', errors).map(toAttendanceSchedule),
     attendanceNotifications: collectRows(attNotiRes, 'attendance_notifications', errors).map(toAttendanceNotification),

@@ -3,8 +3,8 @@
 
 import { useCallback } from 'react'
 import { supabase } from '../../lib/supabase.js'
-import { toQuizSet, toQuizQuestion, toQuizAttempt } from '../../lib/supabaseHelpers.js'
-import { gradeAttempt, answerPoints, answerEarned } from '../../utils/quizGrading.js'
+import { toQuizSet, toQuizQuestion, toQuizAttempt, toQuizInstructorComment } from '../../lib/supabaseHelpers.js'
+import { gradeAttempt, answerPoints, answerEarned, regradeAnswers, keepEssayGrades } from '../../utils/quizGrading.js'
 import { shuffleQuestionsOrder } from '../../utils/quizShuffle.js'
 import { makeId } from '../dataModel.js'
 import { withWriteRetry } from '../../lib/supabaseRetry.js'
@@ -13,6 +13,23 @@ const sortSets = (a, b) =>
   (a.grade ?? '').localeCompare(b.grade ?? '') ||
   (a.subject ?? '').localeCompare(b.subject ?? '') ||
   (a.round ?? 0) - (b.round ?? 0)
+
+// 문항 분석 정보(성취도 분석표) camel → snake — 생성·수정·복제 공용
+const ANALYSIS_FIELDS = {
+  category: 'category',
+  detail: 'detail',
+  difficulty: 'difficulty',
+  remedyType: 'remedy_type',
+  wrongComment: 'wrong_comment',
+}
+const analysisToSnake = (src, { fill = false } = {}) => {
+  const out = {}
+  for (const [camel, col] of Object.entries(ANALYSIS_FIELDS)) {
+    if (src?.[camel] !== undefined) out[col] = src[camel] ?? ''
+    else if (fill) out[col] = ''
+  }
+  return out
+}
 
 const sortQuestions = (a, b) => {
   if (a.quizSetId !== b.quizSetId)
@@ -197,6 +214,7 @@ export function useQuizDomain(data, setData) {
       if (patch.isPublished !== undefined) snake.is_published = patch.isPublished
       if (patch.isScoreOnly !== undefined) snake.is_score_only = patch.isScoreOnly
       if (patch.maxScore !== undefined) snake.max_score = patch.maxScore
+      if (patch.remedies !== undefined) snake.remedies = patch.remedies
 
       const { error } = await withWriteRetry(
         () => supabase.from('quiz_sets').update(snake).eq('id', setId),
@@ -238,6 +256,7 @@ export function useQuizDomain(data, setData) {
         round: newRound,
         source: source.source ?? '',
         description: source.description ?? '',
+        remedies: source.remedies ?? [],
         is_published: false,
         created_at: new Date().toISOString(),
       }
@@ -258,6 +277,7 @@ export function useQuizDomain(data, setData) {
         attachments: q.attachments ?? [],
         // 객관식 보기 — 객관식일 때만 전송(choices 컬럼 미적용 DB에서도 단답·서술형 복제 유지)
         ...(q.type === 'mcq' ? { choices: q.choices ?? [] } : {}),
+        ...analysisToSnake(q, { fill: true }),
       }))
 
       const { error: setErr } = await withWriteRetry(
@@ -311,7 +331,7 @@ export function useQuizDomain(data, setData) {
 
   // 문제 신규 생성
   const createQuizQuestion = useCallback(
-    async ({ quizSetId, orderNo, type = 'short', question, acceptedAnswers, explanation = '', hint = '', points = 1, attachments = [], choices = [] }) => {
+    async ({ quizSetId, orderNo, type = 'short', question, acceptedAnswers, explanation = '', hint = '', points = 1, attachments = [], choices = [], ...analysis }) => {
       const row = {
         id: makeId('qq-'),
         quiz_set_id: quizSetId,
@@ -325,6 +345,7 @@ export function useQuizDomain(data, setData) {
         attachments,
         // 객관식일 때만 choices 전송 — 컬럼 미적용 DB에서도 단답·서술형 저장이 깨지지 않게
         ...(type === 'mcq' ? { choices } : {}),
+        ...analysisToSnake(analysis, { fill: true }),
       }
       const { error } = await withWriteRetry(
         () => supabase.from('quiz_questions').insert(row),
@@ -355,6 +376,7 @@ export function useQuizDomain(data, setData) {
       if (patch.attachments !== undefined) snake.attachments = patch.attachments
       // choices는 객관식 저장일 때만 전송 (컬럼 미적용 DB 호환). 다른 유형으로 바꿔도 남는 보기는 무시된다
       if (patch.choices !== undefined && patch.type === 'mcq') snake.choices = patch.choices
+      Object.assign(snake, analysisToSnake(patch))
 
       const { error } = await withWriteRetry(
         () => supabase.from('quiz_questions').update(snake).eq('id', questionId),
@@ -387,8 +409,121 @@ export function useQuizDomain(data, setData) {
     [setData]
   )
 
+  // 강사·관리자 대리 입력(OMR식) — 종이 답안을 보고 학생 답을 입력해 채점·저장.
+  // unique(student_id, quiz_set_id) upsert라 학생이 이미 응시했어도 덮어쓴다(재입력 = 수정).
+  // 답이 그대로인 서술형의 기존 채점은 유지한다.
+  const upsertProxyQuizAttempt = useCallback(
+    async (studentId, quizSetId, rawByQid) => {
+      const questions = data.quizQuestions
+        .filter((q) => q.quizSetId === quizSetId)
+        .sort((a, b) => a.orderNo - b.orderNo)
+      if (questions.length === 0) throw new Error('해당 회차의 문제가 없습니다.')
+      const existing = data.quizAttempts.find(
+        (a) => a.studentId === studentId && a.quizSetId === quizSetId
+      )
+      const { answers, score, total } = keepEssayGrades(gradeAttempt(questions, rawByQid), existing?.answers)
+      const row = {
+        id: existing?.id ?? makeId('qa-'),
+        student_id: studentId,
+        quiz_set_id: quizSetId,
+        answers,
+        score,
+        total,
+        submitted_at: existing?.submittedAt ?? new Date().toISOString(),
+      }
+      const { error } = await withWriteRetry(
+        () => supabase.from('quiz_attempts').upsert(row, { onConflict: 'student_id,quiz_set_id' }),
+        { label: 'upsertProxyQuizAttempt' }
+      )
+      if (error) throw error
+      const local = toQuizAttempt(row)
+      setData((prev) => ({
+        ...prev,
+        quizAttempts: [
+          local,
+          ...prev.quizAttempts.filter((a) => !(a.studentId === studentId && a.quizSetId === quizSetId)),
+        ],
+      }))
+      return local
+    },
+    [data.quizQuestions, data.quizAttempts, setData]
+  )
+
+  // 회차 재채점 — 정답(또는 배점)을 고친 뒤 기존 응시의 단답·객관식 답안을 현재 정답으로 다시 채점.
+  // 서술형 수동 채점은 유지. 바뀐 응시만 UPDATE하고 { changed, checked }를 돌려준다.
+  const regradeQuizSet = useCallback(
+    async (quizSetId) => {
+      const questions = data.quizQuestions.filter((q) => q.quizSetId === quizSetId)
+      const targets = data.quizAttempts.filter((a) => a.quizSetId === quizSetId && (a.answers ?? []).length > 0)
+      const updates = []
+      for (const attempt of targets) {
+        const r = regradeAnswers(questions, attempt.answers)
+        if (r.changed || r.score !== attempt.score || r.total !== attempt.total) {
+          updates.push({ id: attempt.id, answers: r.answers, score: r.score, total: r.total })
+        }
+      }
+      for (const u of updates) {
+        const { error } = await withWriteRetry(
+          () => supabase.from('quiz_attempts')
+            .update({ answers: u.answers, score: u.score, total: u.total })
+            .eq('id', u.id),
+          { label: 'regradeQuizSet' }
+        )
+        if (error) throw error
+      }
+      if (updates.length > 0) {
+        const byId = new Map(updates.map((u) => [u.id, u]))
+        setData((prev) => ({
+          ...prev,
+          quizAttempts: prev.quizAttempts.map((a) => (byId.has(a.id) ? { ...a, ...byId.get(a.id) } : a)),
+        }))
+      }
+      return { changed: updates.length, checked: targets.length }
+    },
+    [data.quizQuestions, data.quizAttempts, setData]
+  )
+
+  // 강사 코멘트(성취도 분석표 3쪽) — 학생×회차 1건, upsert라 재저장 = 수정
+  const upsertQuizInstructorComment = useCallback(
+    async ({ studentId, quizSetId, observation = '', practice = '', authorId = null, authorName = '' }) => {
+      const existing = (data.quizInstructorComments ?? []).find(
+        (c) => c.studentId === studentId && c.quizSetId === quizSetId
+      )
+      const row = {
+        id: existing?.id ?? makeId('qic-'),
+        student_id: studentId,
+        quiz_set_id: quizSetId,
+        observation,
+        practice,
+        author_id: authorId,
+        author_name: authorName,
+        updated_at: new Date().toISOString(),
+      }
+      const { error } = await withWriteRetry(
+        () => supabase.from('quiz_instructor_comments').upsert(row, { onConflict: 'student_id,quiz_set_id' }),
+        { label: 'upsertQuizInstructorComment' }
+      )
+      if (error) throw error
+      const local = toQuizInstructorComment(row)
+      setData((prev) => ({
+        ...prev,
+        quizInstructorComments: [
+          local,
+          ...(prev.quizInstructorComments ?? []).filter(
+            (c) => !(c.studentId === studentId && c.quizSetId === quizSetId)
+          ),
+        ],
+      }))
+      return local
+    },
+    [data.quizInstructorComments, setData]
+  )
+
   return {
     submitQuizAttempt,
+    upsertProxyQuizAttempt,
+    regradeQuizSet,
+    upsertQuizInstructorComment,
     updateQuizAttemptGrading,
     upsertScoreOnlyAttempt,
     createQuizSet,

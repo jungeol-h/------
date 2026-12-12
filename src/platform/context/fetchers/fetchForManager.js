@@ -70,7 +70,7 @@ export async function fetchForManager(userId) {
     supabase.from('diary_records').select('*', { count: 'exact' }).in('student_id', studentIds).order('date', { ascending: false }).limit(2000),
     supabase.from('career_results').select('*').in('student_id', studentIds),
     supabase.from('diagnosis_results').select('*').in('student_id', studentIds),
-    supabase.from('quiz_attempts').select('*').in('student_id', studentIds).order('submitted_at', { ascending: false }),
+    fetchAllRows(() => supabase.from('quiz_attempts').select('*').in('student_id', studentIds).order('submitted_at', { ascending: false }).order('id')),
     supabase.from('quiz_sets').select('*').order('grade').order('round'),
     supabase.from('attendance_records').select('*').in('student_id', studentIds).gte('date', attendanceSince).order('date', { ascending: false }),
     supabase.from('attendance_schedules').select('*').in('student_id', studentIds),
@@ -105,7 +105,7 @@ export async function fetchForManager(userId) {
   const setRows = collectRows(setsRes, 'quiz_sets', errors)
   const setIds = setRows.map((s) => s.id)
   const questionsRes = setIds.length > 0
-    ? await supabase.from('quiz_questions').select('*').in('quiz_set_id', setIds).order('order_no')
+    ? await fetchAllRows(() => supabase.from('quiz_questions').select('*').in('quiz_set_id', setIds).order('order_no').order('id'))
     : { data: [] }
 
   // 수업보고 그룹 스코프 — 태그된 학생 중 한 명이라도 매니저 소속 그룹이면 보인다.

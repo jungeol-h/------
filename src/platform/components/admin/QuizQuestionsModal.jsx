@@ -4,6 +4,7 @@ import QuizQuestionEditModal from './QuizQuestionEditModal.jsx'
 import { AttachmentChips } from '../counseling/AttachmentField.jsx'
 import { quizFileUrl } from '../../lib/quizFiles.js'
 import { choiceMark, displayAnswer } from '../../utils/quizChoices.js'
+import { QuickAnswerKey, RemediesEditor } from './QuizAnalysisTools.jsx'
 
 export default function QuizQuestionsModal({
   quizSet,
@@ -13,6 +14,7 @@ export default function QuizQuestionsModal({
   onCreateQuestion,
   onUpdateQuestion,
   onDeleteQuestion,
+  onUpdateSet,
 }) {
   const [editingQuestion, setEditingQuestion] = useState(null)
   const [creating, setCreating] = useState(false)
@@ -67,10 +69,13 @@ export default function QuizQuestionsModal({
               <AlertTriangle size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
               <p className="text-xs text-amber-800 leading-relaxed">
                 이 회차는 <span className="font-bold">{attemptCount}명</span>이 이미 응시했습니다.
-                문제 수정·삭제는 가능하지만 기존 응시 기록의 점수에는 반영되지 않습니다.
+                문제 수정·삭제는 가능하지만 기존 응시 기록의 점수에는 자동 반영되지 않습니다.
+                정답을 고쳤다면 회차 목록의 <span className="font-bold">재채점</span> 버튼을 누르세요.
               </p>
             </div>
           )}
+
+          <QuickAnswerKey questions={sorted} onUpdateQuestion={onUpdateQuestion} />
 
           {sorted.length === 0 ? (
             <div className="bg-gray-50 rounded-xl p-6 text-center text-sm text-gray-400">
@@ -99,10 +104,20 @@ export default function QuizQuestionsModal({
                           )}
                           <span className="inline-block px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-semibold mr-1">{q.points ?? 1}점</span>
                           <span className="text-gray-400">정답: </span>
-                          <span className="text-emerald-700 font-semibold">{displayAnswer(q, q.acceptedAnswers[0])}</span>
+                          {q.acceptedAnswers.length === 0 ? (
+                            <span className="text-amber-600 font-semibold">미지정</span>
+                          ) : (
+                            <span className="text-emerald-700 font-semibold">{displayAnswer(q, q.acceptedAnswers[0])}</span>
+                          )}
                           {q.acceptedAnswers.length > 1 && (
                             <span className="text-gray-400"> · {q.acceptedAnswers.slice(1).map((x) => displayAnswer(q, x)).join(', ')}</span>
                           )}
+                        </p>
+                      )}
+                      {(q.category || q.difficulty || q.remedyType) && (
+                        <p className="text-gray-500 truncate" title={q.wrongComment || undefined}>
+                          {[q.category, q.detail, q.difficulty && `난도 ${q.difficulty}`, q.remedyType && `보완: ${q.remedyType}`].filter(Boolean).join(' · ')}
+                          {q.wrongComment && <span className="text-gray-400"> · 오답 코멘트 있음</span>}
                         </p>
                       )}
                       {q.type === 'mcq' && q.choices.some(Boolean) && (
@@ -142,6 +157,10 @@ export default function QuizQuestionsModal({
                 </div>
               </div>
             ))
+          )}
+
+          {onUpdateSet && (
+            <RemediesEditor quizSet={quizSet} questions={sorted} onUpdateSet={onUpdateSet} />
           )}
         </div>
 

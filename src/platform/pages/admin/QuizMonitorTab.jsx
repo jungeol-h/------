@@ -5,12 +5,13 @@
 // 강사는 본인 과목(instructorQuizSubject) 회차·응시만 필터, 관리자는 전체를 본다.
 
 import { useMemo, useState } from 'react'
-import { ClipboardCheck, Printer } from 'lucide-react'
+import { ClipboardCheck, Printer, FileBarChart } from 'lucide-react'
 import { useData } from '../../context/DataContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import QuizResultsTable from '../../components/admin/QuizResultsTable.jsx'
 import QuizSetManagement from '../../components/admin/QuizSetManagement.jsx'
 import QuizReportModal from '../../components/admin/QuizReportModal.jsx'
+import AchievementReportModal from '../../components/admin/AchievementReportModal.jsx'
 import RefreshButton from '../../components/RefreshButton.jsx'
 import { QUIZ_SUBJECTS, instructorQuizSubject } from '../../utils/quizSubjects.js'
 import { GRADES } from '../../data/grades.js'
@@ -26,7 +27,7 @@ const pillClass = (active) =>
 
 // readOnly: 감독관(viewer) 열람용 — 회차 관리 숨김·수동 채점 비활성 (요약·결과·PDF 보고서는 허용)
 export default function QuizMonitorTab({ readOnly = false }) {
-  const { data, updateQuizAttemptGrading } = useData()
+  const { data, updateQuizAttemptGrading, upsertQuizInstructorComment } = useData()
   const { currentUser } = useAuth()
 
   // 강사는 자기 과목 회차·응시만 (관리자는 전체)
@@ -46,6 +47,7 @@ export default function QuizMonitorTab({ readOnly = false }) {
   const [activeGrade, setActiveGrade] = useState('전체')
   const [activeGroup, setActiveGroup] = useState('전체')
   const [reportOpen, setReportOpen] = useState(false)
+  const [achievementOpen, setAchievementOpen] = useState(false) // 성취도 분석표 (관리자·감독관 — 국영수 전 과목 필요)
 
   // 그룹 필터는 학생을 거른다 — '전체'는 무소속(빈 배열) 학생도 포함
   const viewStudents = useMemo(
@@ -135,6 +137,17 @@ export default function QuizMonitorTab({ readOnly = false }) {
             <Printer size={14} />
             보고서 출력
           </button>
+          {!mySubject && (
+            <button
+              type="button"
+              onClick={() => setAchievementOpen(true)}
+              disabled={scopedSets.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed transition"
+            >
+              <FileBarChart size={14} />
+              성취도 분석표
+            </button>
+          )}
         </div>
       </div>
 
@@ -216,7 +229,22 @@ export default function QuizMonitorTab({ readOnly = false }) {
         quizSets={viewSets}
         quizQuestions={data.quizQuestions}
         onUpdateGrading={readOnly ? undefined : updateQuizAttemptGrading}
+        instructorComments={data.quizInstructorComments ?? []}
+        onSaveComment={readOnly ? undefined : (studentId, quizSetId, body) => upsertQuizInstructorComment({
+          studentId, quizSetId, ...body, authorId: currentUser?.id ?? null, authorName: currentUser?.name ?? '',
+        })}
       />
+
+      {achievementOpen && (
+        <AchievementReportModal
+          quizSets={scopedSets}
+          quizQuestions={data.quizQuestions}
+          attempts={scopedAttempts}
+          students={data.students}
+          comments={data.quizInstructorComments ?? []}
+          onClose={() => setAchievementOpen(false)}
+        />
+      )}
 
       {reportOpen && (
         <QuizReportModal

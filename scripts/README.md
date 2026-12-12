@@ -74,6 +74,7 @@ DB 스키마 변경은 **Supabase Studio SQL Editor에서 수동 실행**한다 
 | `add-exam-reports.sql` | 내신백서: exam_feedbacks(학생별 시험 후 피드백, 시험당 unique)·exam_analyses(학교·학년·과목·시험별 시험지 분석, unique)·exam_best_cases(우수사례) + RLS + 'exam-papers' 버킷 | 2026-10-21 적용·확인 |
 | `add-navi-reviews.sql` | 나비 후기(2026-11 클라이언트): navi_reviews 테이블 — 학생·학부모·강사 계정당 1건(user_id unique, 제출 후 수정 가능, 실명) + 강사별 후기 instructor_reviews jsonb + 센터장·자신에게 하는 말·도움된 점·아쉬운 점 + RLS(anon_all). 미적용이어도 앱은 죽지 않는다(배너 표시·저장 시 오류). 소비처: NaviReviewBanner/NaviReviewFormModal, AdminNaviReviewsModal, naviReviewsDomain | **적용됨** (2026-11-18 Studio) |
 | `add-quiz-mcq.sql` | 확인평가 객관식 문항(2026-12-12): quiz_questions.choices jsonb(보기 텍스트 배열, 기본 []). type='mcq'일 때 accepted_answers=정답 보기 번호('3'), 학생 답안 raw도 번호라 기존 채점 그대로. 앱은 객관식 저장 시에만 choices를 보내므로 미적용이어도 단답·서술형은 정상 | 적용됨 (2026-12-12, Studio — 실DB 컬럼 확인) |
+| `add-quiz-achievement-report.sql` | 확인평가 성취도 분석표(2026-12 클라이언트: 예비고1 1/2 모의고사 학생별 양식): quiz_questions 분석 정보 5컬럼(category·detail·difficulty·remedy_type·wrong_comment) + quiz_sets.remedies jsonb(보완 전략) + quiz_instructor_comments 테이블(학생×회차 강사 코멘트, unique, anon RLS) | **적용됨 (2026-12-12)** |
 
 
 ## 시드·일회성 유틸 (재실행 금지 또는 불필요)
@@ -85,6 +86,7 @@ DB 스키마 변경은 **Supabase Studio SQL Editor에서 수동 실행**한다 
 | `seed-quiz-content.sql` | 확인평가 초기 문항 시드 (적용됨) |
 | `seed-external-program.sql` | 외부(외생) 상담 프로그램 시드 — **외부학생 명단 수령 후 실행 예정 (보류 중, 2026-07-20 실DB 재확인: cp-2026-andong 없음)**. 클라이언트가 앱 UI로 프로그램("133 찾아가는 컨설팅")을 직접 생성해 운영 중(학생 0명) — 시드 실행 시 프로그램 중복 생성 주의, 명단은 기존 UI 프로그램에 등록하는 편이 자연스러움 |
 | `seed-navi4-students.sql` | 안동NAVI 4기 학생 77명 시드 (신청서 엑셀 기반, 신청취소 5명 status='cancelled') — **적용됨 (2026-07-17, REST로 삽입)**. 재실행해도 안전(on conflict do nothing). 이후 명단은 앱의 관리자 → 학생 → 일괄 등록으로 처리 가능 |
+| `seed-mock-half-2612.sql` | 2026-12-13 예비고1 1/2 모의고사 국·영·수 3회차(중3, 미배포) + 62문항(객관식 5지선다, 배점·분석 정보는 클라이언트 엑셀·양식 PDF 기준, **정답 비어 있음** → 관리자가 문제 보기의 '정답 한 번에 입력'으로 지정 후 배포) + 보완 전략. add-quiz-achievement-report.sql 다음에 실행. on conflict do nothing이라 재실행 안전(입력한 정답 보존) | **적용됨 (2026-12-12)** — 정답 미입력·미배포 상태 |
 | `diagnose-quiz.sql` | 퀴즈 데이터 점검용 조회 (읽기 전용) |
 | `patch-quiz-rls.sql` / `migrate-remaining-todo-items.sql` / `unify-learning-records.sql` | 과거 일회성 보정 (완료) |
 | `delete-dummy-managers.sql` | 더미 매니저 m01~m04 삭제 + 실상담 1건 a-hwang 이관 — **적용됨 (2026-07-17, REST)**. 이후 실매니저 생성 시 assignments 재배정 필요 |

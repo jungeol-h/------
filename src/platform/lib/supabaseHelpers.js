@@ -328,6 +328,8 @@ export const toQuizSet = (row) => ({
   isScoreOnly: row.is_score_only ?? false,
   maxScore: row.max_score ?? null,
   createdAt: row.created_at,
+  // 보완 유형별 보완 전략 [{type, focus, strategy}] — 성취도 분석표 3쪽 보완 영역 (add-quiz-achievement-report.sql)
+  remedies: Array.isArray(row.remedies) ? row.remedies : [],
 })
 
 export const toQuizQuestion = (row) => ({
@@ -342,6 +344,24 @@ export const toQuizQuestion = (row) => ({
   points: row.points ?? 1, // 배점 — 컬럼 미적용/기존 문항은 1점
   attachments: row.attachments ?? [],
   choices: Array.isArray(row.choices) ? row.choices : [], // 객관식 보기 — scripts/add-quiz-mcq.sql
+  // 분석 정보 — 성취도 분석표 정오표·오답 유형 분석 (add-quiz-achievement-report.sql)
+  category: row.category ?? '',
+  detail: row.detail ?? '',
+  difficulty: row.difficulty ?? '',
+  remedyType: row.remedy_type ?? '',
+  wrongComment: row.wrong_comment ?? '',
+})
+
+// 학생×회차 강사 코멘트 — 성취도 분석표 3쪽 '교과 강사 코멘트'
+export const toQuizInstructorComment = (row) => ({
+  id: row.id,
+  studentId: row.student_id,
+  quizSetId: row.quiz_set_id,
+  observation: row.observation ?? '',
+  practice: row.practice ?? '',
+  authorId: row.author_id ?? null,
+  authorName: row.author_name ?? '',
+  updatedAt: row.updated_at,
 })
 
 export const toQuizAttempt = (row) => ({
