@@ -54,6 +54,16 @@ admin은 전체를 fetch한다(`fetchers/fetchNaviReviews.js`가 4개 fetcher �
 기존 행이 있으면 update, 없으면 insert(unique 위반 시 서버 행을 찾아 update로 전환). 순수 로직은
 `utils/naviReview.js`(+test). DDL `scripts/add-navi-reviews.sql`.
 
+## 확인평가 성취도 분석표 (`quizDomain.js`, 2026-12)
+
+모의고사형 회차(국·영·수)를 학생별 4쪽 PDF로 출력. 문항에 분석 정보(`category`·`detail`·`difficulty`·
+`remedyType`·`wrongComment`), 회차에 `remedies`(보완 유형별 보완 전략), 컬렉션 `quizInstructorComments`
+(학생×회차 강사 코멘트, unique upsert — `upsertQuizInstructorComment`). 답안 대리 입력은
+`upsertProxyQuizAttempt`(unique(student, set) upsert, 답이 같은 서술형 채점 유지), 정답 수정 후
+`regradeQuizSet`. 조립·오답 정렬·칸 맞춤은 `selectors/achievementReport.js`(+test).
+quiz_questions·quiz_attempts fetch는 `fetchAllRows`(실DB 문항 900행 근접 — 1000행 잘림 방지).
+DDL `scripts/add-quiz-achievement-report.sql`, 2026-12 모의고사 시드 `scripts/seed-mock-half-2612.sql`.
+
 ## 알림(위험 신호) 설계 — 두 방식이 공존한다
 
 - **위험 탐지 = 계산형**: 레코드를 만들지 않고 조회 시점에 selector로 계산

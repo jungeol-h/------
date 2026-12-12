@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react'
 import { X, CheckCircle2, XCircle, FileText, Clock, Save } from 'lucide-react'
 import { hasPendingGrading, answerEarned, isPendingAnswer } from '../../utils/quizGrading.js'
 import { displayAnswer } from '../../utils/quizChoices.js'
+import { isAnalysisSet } from '../../context/selectors/achievementReport.js'
+import { InstructorCommentBox } from './QuizAnalysisTools.jsx'
 
 // 서술형 답안 판별 — 문항이 삭제된 구 답안은 채점 대기 여부로 추정
 const isEssayAnswer = (ans, q) => (q ? q.type === 'essay' : isPendingAnswer(ans))
@@ -15,7 +17,9 @@ const isEssayAnswer = (ans, q) => (q ? q.type === 'essay' : isPendingAnswer(ans)
 //   onUpdateGrading?: (attemptId, gradingByQid) => Promise<updatedAttempt>
 //     — 있으면 상세 모달에서 채점 저장 가능. 단답형은 정오 토글(boolean),
 //       서술형은 0~배점 점수 입력(number, null = 채점 대기)
-export default function QuizResultsTable({ attempts, students, quizSets, quizQuestions, emptyMessage, onUpdateGrading }) {
+//   instructorComments?: QuizInstructorComment[] — 성취도 분석표 강사 코멘트 (분석 정보 있는 회차만 표시)
+//   onSaveComment?: (studentId, quizSetId, { observation, practice }) => Promise — 없으면 열람 전용
+export default function QuizResultsTable({ attempts, students, quizSets, quizQuestions, emptyMessage, onUpdateGrading, instructorComments, onSaveComment }) {
   const [filterGrade, setFilterGrade] = useState('all')
   const [filterSetId, setFilterSetId] = useState('all')
   const [openAttempt, setOpenAttempt] = useState(null)
@@ -333,6 +337,14 @@ export default function QuizResultsTable({ attempts, students, quizSets, quizQue
                     </div>
                   )
                 })
+              )}
+
+              {openSet && instructorComments && isAnalysisSet(openSet, questionsBySet[openSet.id] ?? []) && (
+                <InstructorCommentBox
+                  key={openAttempt.id}
+                  comment={instructorComments.find((c) => c.studentId === openAttempt.studentId && c.quizSetId === openSet.id)}
+                  onSave={onSaveComment ? (body) => onSaveComment(openAttempt.studentId, openSet.id, body) : undefined}
+                />
               )}
             </div>
 

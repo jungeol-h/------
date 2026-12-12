@@ -67,7 +67,7 @@ export async function fetchForStudent(userId) {
   const setRows = collectRows(setsRes, 'quiz_sets', errors)
   const setIds = setRows.map((s) => s.id)
   const questionsRes = setIds.length > 0
-    ? await supabase.from('quiz_questions').select('*').in('quiz_set_id', setIds).order('order_no')
+    ? await fetchAllRows(() => supabase.from('quiz_questions').select('*').in('quiz_set_id', setIds).order('order_no').order('id'))
     : { data: [] }
 
   return {

@@ -50,3 +50,37 @@ export function gradeAttempt(questions, rawByQid) {
 export function hasPendingGrading(attempt) {
   return (attempt?.answers ?? []).some(isPendingAnswer)
 }
+
+// 현재 정답·배점으로 단답·객관식 답안을 다시 채점한다 (정답 오타 정정 후 재채점용).
+// 서술형과 문항이 삭제된 답안은 그대로 둔다. 바뀐 게 없으면 changed: false.
+export function regradeAnswers(questions, answers) {
+  const byId = new Map(questions.map((q) => [q.id, q]))
+  let changed = false
+  const next = (answers ?? []).map((a) => {
+    const q = byId.get(a.questionId)
+    if (!q || q.type === 'essay') return a
+    const points = Number.isFinite(q.points) ? q.points : 1
+    const ok = isCorrect(a.raw, q.acceptedAnswers)
+    const earned = ok ? points : 0
+    if (a.isCorrect === ok && a.earned === earned && a.points === points) return a
+    changed = true
+    return { ...a, points, isCorrect: ok, earned }
+  })
+  const score = next.reduce((sum, a) => sum + (answerEarned(a) ?? 0), 0)
+  const total = next.reduce((sum, a) => sum + answerPoints(a), 0)
+  return { answers: next, score, total, changed }
+}
+
+// 대리 입력으로 다시 채점할 때 — 답이 그대로인 서술형은 기존 채점(earned)을 살린다
+export function keepEssayGrades(graded, previousAnswers = []) {
+  const prev = new Map(previousAnswers.map((a) => [a.questionId, a]))
+  const answers = graded.answers.map((a) => {
+    const old = prev.get(a.questionId)
+    if (a.earned === null && old && old.raw === a.raw && old.earned != null) {
+      return { ...a, isCorrect: old.isCorrect ?? null, earned: old.earned }
+    }
+    return a
+  })
+  const score = answers.reduce((sum, a) => sum + (a.earned ?? 0), 0)
+  return { ...graded, answers, score }
+}

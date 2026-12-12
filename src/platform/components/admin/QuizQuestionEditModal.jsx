@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { X, Save } from 'lucide-react'
+import { X, Save, ChevronDown, ChevronUp } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { AttachmentField } from '../counseling/AttachmentField.jsx'
 import {
@@ -34,6 +34,18 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
       ? (initial.acceptedAnswers ?? []).map(Number).filter((n) => Number.isInteger(n) && n >= 1)
       : []
   )
+  // 분석 정보(선택) — 성취도 분석표 정오표·오답 유형 분석에 쓰인다
+  const [analysis, setAnalysis] = useState({
+    category: initial?.category ?? '',
+    detail: initial?.detail ?? '',
+    difficulty: initial?.difficulty ?? '',
+    remedyType: initial?.remedyType ?? '',
+    wrongComment: initial?.wrongComment ?? '',
+  })
+  const [analysisOpen, setAnalysisOpen] = useState(
+    () => !!(initial?.category || initial?.remedyType || initial?.wrongComment)
+  )
+  const setAnalysisField = (key) => (e) => setAnalysis((prev) => ({ ...prev, [key]: e.target.value }))
   const [existingAttachments, setExistingAttachments] = useState(initial?.attachments ?? [])
   const [attachFiles, setAttachFiles] = useState([]) // 업로드 대기 File[]
   const [saving, setSaving] = useState(false)
@@ -81,6 +93,11 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
         hint: hint.trim(),
         points: Number(points),
         attachments: [...existingAttachments, ...uploaded],
+        category: analysis.category.trim(),
+        detail: analysis.detail.trim(),
+        difficulty: analysis.difficulty,
+        remedyType: analysis.remedyType.trim(),
+        wrongComment: analysis.wrongComment.trim(),
       })
       // 수정에서 제거된 첨부의 실파일 정리 (best-effort — 셔플 복제본과 path 공유 가능성은 수용)
       if (isEdit) {
@@ -256,6 +273,42 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
             maxCount={MAX_QUIZ_ATTACHMENTS}
             maxMb={MAX_QUIZ_ATTACHMENT_MB}
           />
+
+          <div className="border border-gray-100 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setAnalysisOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-3 py-2 text-left"
+            >
+              <span className="text-[11px] font-bold text-gray-500">분석 정보 (선택 · 성취도 분석표용)</span>
+              {analysisOpen ? <ChevronUp size={14} className="text-gray-400" /> : <ChevronDown size={14} className="text-gray-400" />}
+            </button>
+            {analysisOpen && (
+              <div className="px-3 pb-3 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={analysis.category} onChange={setAnalysisField('category')} placeholder="출제 유형 (예: 원인 분석과 판별)" className="px-3 py-2 rounded-lg border border-gray-200 text-sm" />
+                  <input value={analysis.detail} onChange={setAnalysisField('detail')} placeholder="세부 판단 (선택)" className="px-3 py-2 rounded-lg border border-gray-200 text-sm" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-gray-500">난도</span>
+                  {['', '하', '중', '상'].map((d) => (
+                    <button
+                      key={d || 'none'}
+                      type="button"
+                      onClick={() => setAnalysis((prev) => ({ ...prev, difficulty: d }))}
+                      className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
+                        analysis.difficulty === d ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                      }`}
+                    >
+                      {d || '없음'}
+                    </button>
+                  ))}
+                </div>
+                <input value={analysis.remedyType} onChange={setAnalysisField('remedyType')} placeholder="보완 유형 (보완 전략의 유형 이름과 같게)" className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm" />
+                <textarea value={analysis.wrongComment} onChange={setAnalysisField('wrongComment')} rows={2} placeholder="오답 유형 분석 코멘트 — 이 문항을 틀렸을 때 분석표에 나갈 문장" className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm resize-none" />
+              </div>
+            )}
+          </div>
 
           <div>
             <label className="block text-[11px] font-bold text-gray-500 mb-1">해설 (선택)</label>

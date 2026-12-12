@@ -32,6 +32,7 @@ export const EMPTY = {
   notices: [],
   centerClosures: [],   // 센터 휴무기간 (방학·임시휴무)
   studentFeedbacks: [], // 학생 피드백 (수시 코멘트)
+  quizInstructorComments: [], // 확인평가 학생×회차 강사 코멘트 (성취도 분석표)
   examFeedbacks: [],    // 내신백서 — 학생별 시험 후 피드백
   examAnalyses: [],     // 내신백서 — 시험지 분석 (학교·학년·과목·시험별)
   examBestCases: [],    // 내신백서 — 우수사례

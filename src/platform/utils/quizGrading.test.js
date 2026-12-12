@@ -68,3 +68,29 @@ describe('isCorrect', () => {
     expect(isCorrect('아무 답', [])).toBe(false)
   })
 })
+
+describe('regradeAnswers / keepEssayGrades', () => {
+  it('정답을 고치면 단답·객관식만 다시 채점하고 서술형은 유지', async () => {
+    const { regradeAnswers } = await import('./quizGrading.js')
+    const questions = [
+      { id: 'a', type: 'mcq', points: 3, acceptedAnswers: ['2'] },
+      { id: 'b', type: 'essay', points: 5, acceptedAnswers: [] },
+    ]
+    const answers = [
+      { questionId: 'a', raw: '2', points: 3, isCorrect: false, earned: 0 },
+      { questionId: 'b', raw: '서술', points: 5, isCorrect: false, earned: 2 },
+    ]
+    const r = regradeAnswers(questions, answers)
+    expect(r.changed).toBe(true)
+    expect(r.score).toBe(5)
+    expect(r.total).toBe(8)
+    expect(r.answers[1]).toBe(answers[1])
+    expect(regradeAnswers(questions, r.answers).changed).toBe(false)
+  })
+  it('대리 입력 재채점에서 답이 같은 서술형 점수는 살린다', async () => {
+    const { keepEssayGrades } = await import('./quizGrading.js')
+    const graded = { answers: [{ questionId: 'b', raw: '서술', points: 5, isCorrect: null, earned: null }], score: 0, total: 5 }
+    const r = keepEssayGrades(graded, [{ questionId: 'b', raw: '서술', earned: 4, isCorrect: false }])
+    expect(r.score).toBe(4)
+  })
+})

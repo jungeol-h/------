@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   Settings, Plus, Edit2, Trash2, Eye,
-  ToggleLeft, ToggleRight, AlertTriangle, Shuffle, ClipboardEdit,
+  ToggleLeft, ToggleRight, AlertTriangle, Shuffle, ClipboardEdit, ListChecks, RefreshCw,
 } from 'lucide-react'
 import { useData } from '../../context/DataContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
@@ -11,6 +11,7 @@ import {
 import QuizSetEditModal from './QuizSetEditModal.jsx'
 import QuizQuestionsModal from './QuizQuestionsModal.jsx'
 import QuizScoreEntryModal from './QuizScoreEntryModal.jsx'
+import QuizAnswerEntryModal from './QuizAnswerEntryModal.jsx'
 
 const GRADE_BADGE = {
   '중1': 'bg-sky-50 text-sky-700 border-sky-200',
@@ -48,6 +49,8 @@ export default function QuizSetManagement() {
     updateQuizQuestion,
     deleteQuizQuestion,
     upsertScoreOnlyAttempt,
+    upsertProxyQuizAttempt,
+    regradeQuizSet,
   } = useData()
 
   const { currentUser } = useAuth()
@@ -65,6 +68,9 @@ export default function QuizSetManagement() {
   const [duplicatingSetId, setDuplicatingSetId] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [scoreEntrySetId, setScoreEntrySetId] = useState(null)
+  const [answerEntrySetId, setAnswerEntrySetId] = useState(null) // 답안 대리 입력(OMR식)
+  const [regradingSetId, setRegradingSetId] = useState(null)
+  const [notice, setNotice] = useState('') // 재채점·배포 차단 안내 (alert 대신 인라인)
 
   const questionsBySet = useMemo(() => {
     const map = {}
@@ -125,7 +131,34 @@ export default function QuizSetManagement() {
     }
   }
 
+  // 재채점 — 정답 오타를 고친 뒤 기존 응시를 현재 정답으로 다시 채점 (서술형 수동 채점은 유지)
+  const handleRegrade = async (set) => {
+    setRegradingSetId(set.id)
+    setNotice('')
+    try {
+      const { changed, checked } = await regradeQuizSet(set.id)
+      setNotice(`「${set.title}」 재채점 완료 — 응시 ${checked}건 중 ${changed}건 점수 변경`)
+    } catch (err) {
+      console.error('재채점 실패:', err)
+      setNotice(err?.message ?? '재채점 중 오류가 발생했습니다.')
+    } finally {
+      setRegradingSetId(null)
+    }
+  }
+
   const handleTogglePublish = async (set) => {
+    // 배포 켜기 전: 정답 없는 단답·객관식 문항이 있으면 막는다 (모의고사 시드는 정답이 빈 채로 시작)
+    if (!set.isPublished && !set.isScoreOnly) {
+      const missing = (questionsBySet[set.id] ?? [])
+        .filter((q) => q.type !== 'essay' && (q.acceptedAnswers ?? []).length === 0)
+        .map((q) => q.orderNo)
+        .sort((a, b) => a - b)
+      if (missing.length > 0) {
+        setNotice(`「${set.title}」 정답이 없는 문항이 있어 배포할 수 없습니다: ${missing.join(', ')}번 — 문제 보기에서 정답을 지정하세요.`)
+        return
+      }
+    }
+    setNotice('')
     setTogglingSetId(set.id)
     try {
       await updateQuizSet(set.id, { isPublished: !set.isPublished })
@@ -170,6 +203,13 @@ export default function QuizSetManagement() {
         </button>
       </div>
 
+      {notice && (
+        <div className="flex items-start justify-between gap-2 px-5 py-2.5 border-b border-amber-100 bg-amber-50 text-xs text-amber-800">
+          <span>{notice}</span>
+          <button onClick={() => setNotice('')} className="text-amber-500 hover:text-amber-700 flex-shrink-0">닫기</button>
+        </div>
+      )}
+
       {/* 관리자 전용 과목 필터 — 강사는 자기 과목으로 자동 스코핑 */}
       {!mySubject && (
         <div className="flex items-center gap-1.5 px-5 py-2.5 border-b border-gray-50 overflow-x-auto">
@@ -202,7 +242,7 @@ export default function QuizSetManagement() {
                 <th className="text-left px-2 sm:px-3 py-2.5">제목</th>
                 <th className="text-center px-1 sm:px-3 py-2.5 w-11 sm:w-14">회차</th>
                 <th className="text-center px-1 sm:px-3 py-2.5 w-12 sm:w-20">작성일</th>
-                <th className="text-right px-2 sm:px-4 py-2.5 w-[76px] sm:w-40">관리</th>
+                <th className="text-right px-2 sm:px-4 py-2.5 w-[76px] sm:w-56">관리</th>
               </tr>
             </thead>
             <tbody>
@@ -274,7 +314,7 @@ export default function QuizSetManagement() {
                       {date.year && <p className="text-[10px] text-gray-400 mt-0.5 tabular-nums">{date.year}</p>}
                     </td>
                     <td className="px-2 sm:px-4 py-3 align-top">
-                      {/* 모바일은 2×2 그리드, sm 이상은 한 줄 */}
+                      {/* 모바일은 2열 그리드, sm 이상은 한 줄 */}
                       <div className="grid grid-cols-2 gap-0.5 justify-items-end sm:flex sm:items-center sm:justify-end">
                         {set.isScoreOnly ? (
                           <button
@@ -292,6 +332,22 @@ export default function QuizSetManagement() {
                               title="문제 보기"
                             >
                               <Eye size={16} />
+                            </button>
+                            <button
+                              onClick={() => setAnswerEntrySetId(set.id)}
+                              disabled={questionCount === 0}
+                              className="p-1.5 rounded-lg hover:bg-indigo-50 text-indigo-600 disabled:opacity-40"
+                              title="답안 대리 입력 (종이 답안 → 학생별 입력·채점)"
+                            >
+                              <ListChecks size={16} />
+                            </button>
+                            <button
+                              onClick={() => handleRegrade(set)}
+                              disabled={regradingSetId === set.id || attemptCount === 0}
+                              className="p-1.5 rounded-lg hover:bg-sky-50 text-sky-600 disabled:opacity-40"
+                              title="재채점 (정답 수정 후 기존 응시를 다시 채점)"
+                            >
+                              <RefreshCw size={16} className={regradingSetId === set.id ? 'animate-spin' : ''} />
                             </button>
                             <button
                               onClick={() => handleDuplicate(set)}
@@ -360,6 +416,20 @@ export default function QuizSetManagement() {
         ) : null
       })()}
 
+      {answerEntrySetId && (() => {
+        const set = allSets.find((s) => s.id === answerEntrySetId)
+        return set ? (
+          <QuizAnswerEntryModal
+            quizSet={set}
+            questions={questionsBySet[set.id] ?? []}
+            students={data.students ?? []}
+            attempts={data.quizAttempts.filter((a) => a.quizSetId === set.id)}
+            onSave={upsertProxyQuizAttempt}
+            onClose={() => setAnswerEntrySetId(null)}
+          />
+        ) : null
+      })()}
+
       {viewingSet && (
         <QuizQuestionsModal
           quizSet={viewingSet}
@@ -369,6 +439,7 @@ export default function QuizSetManagement() {
           onCreateQuestion={createQuizQuestion}
           onUpdateQuestion={updateQuizQuestion}
           onDeleteQuestion={deleteQuizQuestion}
+          onUpdateSet={updateQuizSet}
         />
       )}
 
