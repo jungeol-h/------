@@ -256,6 +256,8 @@ export function useQuizDomain(data, setData) {
         points: q.points ?? 1,
         // 첨부 메타는 복제하되 실파일은 원본과 path 공유 (삭제는 best-effort라 수용)
         attachments: q.attachments ?? [],
+        // 객관식 보기 — 객관식일 때만 전송(choices 컬럼 미적용 DB에서도 단답·서술형 복제 유지)
+        ...(q.type === 'mcq' ? { choices: q.choices ?? [] } : {}),
       }))
 
       const { error: setErr } = await withWriteRetry(
@@ -309,7 +311,7 @@ export function useQuizDomain(data, setData) {
 
   // 문제 신규 생성
   const createQuizQuestion = useCallback(
-    async ({ quizSetId, orderNo, type = 'short', question, acceptedAnswers, explanation = '', hint = '', points = 1, attachments = [] }) => {
+    async ({ quizSetId, orderNo, type = 'short', question, acceptedAnswers, explanation = '', hint = '', points = 1, attachments = [], choices = [] }) => {
       const row = {
         id: makeId('qq-'),
         quiz_set_id: quizSetId,
@@ -321,6 +323,8 @@ export function useQuizDomain(data, setData) {
         hint,
         points,
         attachments,
+        // 객관식일 때만 choices 전송 — 컬럼 미적용 DB에서도 단답·서술형 저장이 깨지지 않게
+        ...(type === 'mcq' ? { choices } : {}),
       }
       const { error } = await withWriteRetry(
         () => supabase.from('quiz_questions').insert(row),
@@ -349,6 +353,8 @@ export function useQuizDomain(data, setData) {
       if (patch.hint !== undefined) snake.hint = patch.hint
       if (patch.points !== undefined) snake.points = patch.points
       if (patch.attachments !== undefined) snake.attachments = patch.attachments
+      // choices는 객관식 저장일 때만 전송 (컬럼 미적용 DB 호환). 다른 유형으로 바꿔도 남는 보기는 무시된다
+      if (patch.choices !== undefined && patch.type === 'mcq') snake.choices = patch.choices
 
       const { error } = await withWriteRetry(
         () => supabase.from('quiz_questions').update(snake).eq('id', questionId),

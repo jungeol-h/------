@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { X, CheckCircle2, XCircle, FileText, Clock, Save } from 'lucide-react'
 import { hasPendingGrading, answerEarned, isPendingAnswer } from '../../utils/quizGrading.js'
+import { displayAnswer } from '../../utils/quizChoices.js'
 
 // 서술형 답안 판별 — 문항이 삭제된 구 답안은 채점 대기 여부로 추정
 const isEssayAnswer = (ans, q) => (q ? q.type === 'essay' : isPendingAnswer(ans))
@@ -259,15 +260,15 @@ export default function QuizResultsTable({ attempts, students, quizSets, quizQue
                           <span className={`whitespace-pre-wrap font-semibold ${
                             pending ? 'text-gray-700' : full ? 'text-emerald-700' : zero ? 'text-red-700' : 'text-amber-700'
                           }`}>
-                            {ans.raw || '(미입력)'}
+                            {ans.raw ? displayAnswer(q, ans.raw) : '(미입력)'}
                           </span>
                         </p>
                         {q && q.acceptedAnswers.length > 0 && (
                           <p>
                             <span className="text-gray-400">정답: </span>
-                            <span className="text-gray-800 font-semibold">{q.acceptedAnswers[0]}</span>
+                            <span className="text-gray-800 font-semibold">{displayAnswer(q, q.acceptedAnswers[0])}</span>
                             {q.acceptedAnswers.length > 1 && (
-                              <span className="text-gray-400"> · {q.acceptedAnswers.slice(1).join(', ')}</span>
+                              <span className="text-gray-400"> · {q.acceptedAnswers.slice(1).map((x) => displayAnswer(q, x)).join(', ')}</span>
                             )}
                           </p>
                         )}
