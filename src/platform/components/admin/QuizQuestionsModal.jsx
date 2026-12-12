@@ -3,6 +3,7 @@ import { X, Plus, Edit2, Trash2, AlertTriangle } from 'lucide-react'
 import QuizQuestionEditModal from './QuizQuestionEditModal.jsx'
 import { AttachmentChips } from '../counseling/AttachmentField.jsx'
 import { quizFileUrl } from '../../lib/quizFiles.js'
+import { choiceMark, displayAnswer } from '../../utils/quizChoices.js'
 
 export default function QuizQuestionsModal({
   quizSet,
@@ -93,12 +94,20 @@ export default function QuizQuestionsModal({
                         </p>
                       ) : (
                         <p>
+                          {q.type === 'mcq' && (
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 font-semibold mr-1">객관식</span>
+                          )}
                           <span className="inline-block px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-semibold mr-1">{q.points ?? 1}점</span>
                           <span className="text-gray-400">정답: </span>
-                          <span className="text-emerald-700 font-semibold">{q.acceptedAnswers[0]}</span>
+                          <span className="text-emerald-700 font-semibold">{displayAnswer(q, q.acceptedAnswers[0])}</span>
                           {q.acceptedAnswers.length > 1 && (
-                            <span className="text-gray-400"> · {q.acceptedAnswers.slice(1).join(', ')}</span>
+                            <span className="text-gray-400"> · {q.acceptedAnswers.slice(1).map((x) => displayAnswer(q, x)).join(', ')}</span>
                           )}
+                        </p>
+                      )}
+                      {q.type === 'mcq' && q.choices.some(Boolean) && (
+                        <p className="text-gray-500">
+                          {q.choices.map((c, i) => `${choiceMark(i + 1)} ${c}`.trim()).join('   ')}
                         </p>
                       )}
                       {q.explanation && (

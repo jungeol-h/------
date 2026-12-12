@@ -6,6 +6,15 @@ import {
   validateQuizAttachment, uploadQuizFiles, removeQuizFiles,
   MAX_QUIZ_ATTACHMENTS, MAX_QUIZ_ATTACHMENT_MB,
 } from '../../lib/quizFiles.js'
+import {
+  choiceMark, MCQ_MIN_CHOICES, MCQ_MAX_CHOICES, MCQ_DEFAULT_CHOICES,
+} from '../../utils/quizChoices.js'
+
+// 객관식 초기 보기 — 기존 보기가 있으면 그 개수, 없으면 기본 5지선다(빈 텍스트)
+const initChoices = (initial) =>
+  initial?.type === 'mcq' && initial.choices?.length >= MCQ_MIN_CHOICES
+    ? initial.choices.map((c) => String(c ?? ''))
+    : Array(MCQ_DEFAULT_CHOICES).fill('')
 
 export default function QuizQuestionEditModal({ mode = 'create', initial, quizSetId, defaultOrderNo = 1, onSubmit, onClose }) {
   const { currentUser } = useAuth()
@@ -18,6 +27,13 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
   const [explanation, setExplanation] = useState(initial?.explanation ?? '')
   const [hint, setHint] = useState(initial?.hint ?? '')
   const [points, setPoints] = useState(initial?.points ?? 1) // 문항 배점 — 단답형은 정답 시 만점, 서술형은 부분점수 가능
+  // 객관식 — 보기 텍스트(빈칸 허용: 보기가 첨부 이미지에만 있는 문제) + 정답 보기 번호(복수정답 허용)
+  const [choices, setChoices] = useState(() => initChoices(initial))
+  const [correctNos, setCorrectNos] = useState(() =>
+    initial?.type === 'mcq'
+      ? (initial.acceptedAnswers ?? []).map(Number).filter((n) => Number.isInteger(n) && n >= 1)
+      : []
+  )
   const [existingAttachments, setExistingAttachments] = useState(initial?.attachments ?? [])
   const [attachFiles, setAttachFiles] = useState([]) // 업로드 대기 File[]
   const [saving, setSaving] = useState(false)
@@ -31,12 +47,20 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
     .filter(Boolean)
 
   const isEssay = type === 'essay'
+  const isMcq = type === 'mcq'
+  // 보기 개수를 줄이면 범위 밖 정답 번호는 무시
+  const validCorrectNos = correctNos.filter((n) => n <= choices.length).sort((a, b) => a - b)
+
+  const setChoiceCount = (n) =>
+    setChoices((prev) => (n > prev.length ? [...prev, ...Array(n - prev.length).fill('')] : prev.slice(0, n)))
+  const toggleCorrect = (no) =>
+    setCorrectNos((prev) => (prev.includes(no) ? prev.filter((n) => n !== no) : [...prev, no]))
   const pointsValid = Number.isInteger(Number(points)) && Number(points) >= 1
 
   const canSubmit =
     question.trim() &&
     pointsValid &&
-    (isEssay || parsedAnswers.length > 0) &&
+    (isEssay || (isMcq ? validCorrectNos.length > 0 : parsedAnswers.length > 0)) &&
     Number.isFinite(Number(orderNo)) &&
     Number(orderNo) > 0
 
@@ -51,7 +75,8 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
         orderNo: Number(orderNo),
         type,
         question: question.trim(),
-        acceptedAnswers: isEssay ? [] : parsedAnswers,
+        acceptedAnswers: isEssay ? [] : isMcq ? validCorrectNos.map(String) : parsedAnswers,
+        choices: isMcq ? choices.map((c) => c.trim()) : [],
         explanation: explanation.trim(),
         hint: hint.trim(),
         points: Number(points),
@@ -95,7 +120,7 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
           <div>
             <label className="block text-[11px] font-bold text-gray-500 mb-1">문제 유형 *</label>
             <div className="flex rounded-lg border border-gray-200 overflow-hidden w-fit">
-              {[['short', '단답형'], ['essay', '서술형']].map(([value, label]) => (
+              {[['short', '단답형'], ['mcq', '객관식'], ['essay', '서술형']].map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
@@ -128,7 +153,9 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
             <p className="text-[11px] text-gray-400 mt-1">
               {isEssay
                 ? '서술형은 0~배점 사이에서 부분점수를 줄 수 있습니다'
-                : '단답형은 정답이면 배점만큼 득점합니다'}
+                : isMcq
+                  ? '객관식은 정답 보기를 고르면 배점만큼 득점합니다'
+                  : '단답형은 정답이면 배점만큼 득점합니다'}
             </p>
           </div>
 
@@ -143,7 +170,64 @@ export default function QuizQuestionEditModal({ mode = 'create', initial, quizSe
             />
           </div>
 
-          {!isEssay && (
+          {isMcq && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-bold text-gray-500">보기 · 정답 *</label>
+                <div className="flex items-center gap-1 text-[11px] text-gray-500">
+                  <span>보기 수</span>
+                  {Array.from({ length: MCQ_MAX_CHOICES - MCQ_MIN_CHOICES + 1 }, (_, i) => MCQ_MIN_CHOICES + i).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setChoiceCount(n)}
+                      className={`w-6 h-6 rounded-md font-semibold ${
+                        choices.length === n ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {choices.map((text, i) => {
+                  const no = i + 1
+                  const correct = validCorrectNos.includes(no)
+                  return (
+                    <div key={no} className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleCorrect(no)}
+                        title={correct ? '정답 해제' : '정답으로 지정'}
+                        className={`w-8 h-8 flex-shrink-0 rounded-lg text-base font-bold border transition ${
+                          correct
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'bg-white border-gray-200 text-gray-400 hover:border-emerald-300'
+                        }`}
+                      >
+                        {choiceMark(no)}
+                      </button>
+                      <input
+                        type="text"
+                        value={text}
+                        onChange={(e) => setChoices((prev) => prev.map((c, j) => (j === i ? e.target.value : c)))}
+                        className="flex-1 px-3 py-1.5 rounded-lg border border-gray-200 text-sm"
+                        placeholder={`보기 ${no} (비우면 번호만 표시)`}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1">
+                번호를 눌러 정답을 지정하세요.
+                {validCorrectNos.length > 1 && ' 정답이 여러 개면 그중 하나만 골라도 정답 처리됩니다.'}
+                {' '}보기가 이미지에 있으면 텍스트는 비워도 됩니다.
+              </p>
+            </div>
+          )}
+
+          {!isEssay && !isMcq && (
             <div>
               <label className="block text-[11px] font-bold text-gray-500 mb-1">정답 *</label>
               <textarea

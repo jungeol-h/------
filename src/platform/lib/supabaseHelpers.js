@@ -341,6 +341,7 @@ export const toQuizQuestion = (row) => ({
   hint: row.hint ?? '',
   points: row.points ?? 1, // 배점 — 컬럼 미적용/기존 문항은 1점
   attachments: row.attachments ?? [],
+  choices: Array.isArray(row.choices) ? row.choices : [], // 객관식 보기 — scripts/add-quiz-mcq.sql
 })
 
 export const toQuizAttempt = (row) => ({

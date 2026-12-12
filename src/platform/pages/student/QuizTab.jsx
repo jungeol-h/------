@@ -10,6 +10,7 @@ import { hasPendingGrading, isPendingAnswer, answerEarned, answerPoints } from '
 import { QUIZ_SUBJECTS, DEFAULT_QUIZ_SUBJECT } from '../../utils/quizSubjects.js'
 import { quizFileUrl, isImageAttachment } from '../../lib/quizFiles.js'
 import { AttachmentChips } from '../../components/counseling/AttachmentField.jsx'
+import { choiceMark, displayAnswer } from '../../utils/quizChoices.js'
 
 // 문항 첨부 렌더 — 이미지는 인라인, PDF는 열람 칩 (응시·결과 화면 공용)
 function QuestionAttachments({ attachments }) {
@@ -317,7 +318,29 @@ export default function QuizTab() {
         </div>
 
         <div>
-          {q.type === 'essay' ? (
+          {q.type === 'mcq' ? (
+            <div className="space-y-2">
+              {q.choices.map((text, i) => {
+                const no = String(i + 1)
+                const selected = currentValue === no
+                return (
+                  <button
+                    key={no}
+                    type="button"
+                    onClick={() => setRaw(q.id, selected ? '' : no)}
+                    className={`w-full flex items-start gap-2.5 px-4 py-3 rounded-xl border text-left text-sm transition ${
+                      selected
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-800 font-semibold'
+                        : 'border-gray-200 bg-white text-gray-700 hover:border-emerald-300'
+                    }`}
+                  >
+                    <span className={`text-base leading-5 ${selected ? 'text-emerald-600' : 'text-gray-400'}`}>{choiceMark(i + 1)}</span>
+                    <span className="flex-1 leading-5 whitespace-pre-wrap">{text}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : q.type === 'essay' ? (
             <textarea
               value={currentValue}
               onChange={(e) => setRaw(q.id, e.target.value)}
@@ -339,7 +362,9 @@ export default function QuizTab() {
           <p className="text-[11px] text-gray-400 mt-1.5 px-1">
             {q.type === 'essay'
               ? '서술형 문항은 제출 후 선생님이 직접 채점합니다.'
-              : '공백과 대소문자는 채점 시 무시됩니다.'}
+              : q.type === 'mcq'
+                ? '보기 하나를 고르세요. 다시 누르면 선택이 취소됩니다.'
+                : '공백과 대소문자는 채점 시 무시됩니다.'}
           </p>
         </div>
 
@@ -465,15 +490,15 @@ export default function QuizTab() {
                     <span className={`whitespace-pre-wrap font-semibold ${
                       pending ? 'text-gray-700' : full ? 'text-emerald-700' : zero ? 'text-red-700' : 'text-amber-700'
                     }`}>
-                      {a?.raw || '(미입력)'}
+                      {a?.raw ? displayAnswer(q, a.raw) : '(미입력)'}
                     </span>
                   </p>
                   {q.acceptedAnswers.length > 0 && (
                     <p>
                       <span className="text-gray-400">정답: </span>
-                      <span className="text-gray-800 font-semibold">{q.acceptedAnswers[0]}</span>
+                      <span className="text-gray-800 font-semibold">{displayAnswer(q, q.acceptedAnswers[0])}</span>
                       {q.acceptedAnswers.length > 1 && (
-                        <span className="text-gray-400"> (또는 {q.acceptedAnswers.slice(1).join(', ')})</span>
+                        <span className="text-gray-400"> (또는 {q.acceptedAnswers.slice(1).map((x) => displayAnswer(q, x)).join(', ')})</span>
                       )}
                     </p>
                   )}
